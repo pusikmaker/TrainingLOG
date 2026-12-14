@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>FitLOG — Дневник тренировок</title>
+  <title>FitLOG — Тренировки и Прогресс</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     /* =====================================================================
@@ -499,6 +499,7 @@
       ['ex_lat_pulldown_close', 'Тяга верхнего блока узким параллельным хватом', 'Спина', 'back', ['biceps'], 'Блок', 'lat_pulldown', 3, 12, 55, 2, ['узкая тяга блока','v-рукоять','верхний блок узким'], 'Используйте V-образную рукоять. Тяните локти строго вниз к поясу.'],
       ['ex_lat_pulldown_rev', 'Тяга верхнего блока обратным хватом', 'Спина', 'back', ['biceps'], 'Блок', 'lat_pulldown', 3, 12, 50, 2, ['верхний блок обратный','тяга обратным'], 'Хват на ширине плеч ладонями к себе, акцент на низ широчайших.'],
       ['ex_seated_cable_row', 'Тяга горизонтального блока к поясу', 'Спина', 'back', ['biceps','shoulders'], 'Блок', 'seated_row', 3, 12, 55, 2, ['горизонтальный блок','тяга к поясу','seated row','нижний блок спина'], 'Спина ровная, не раскачивайтесь. Тяните рукоять к животу, сводя лопатки.'],
+      ['ex_db_bent_row', 'Тяга гантелей к поясу в наклоне', 'Спина', 'back', ['biceps','shoulders'], 'Гантели', 'barbell_row', 3, 12, 20, 2, ['тяга гантелей к поясу','тяга двух гантелей','тяга гантелей в наклоне','bent over two-dumbbell row'], 'Наклоните корпус вперед под углом ~45°, спина ровная. Тяните обе гантели одновременно к поясу, сводя лопатки в верхней точке.'],
       ['ex_db_row', 'Тяга гантели одной рукой в наклоне', 'Спина', 'back', ['biceps'], 'Гантели', 'barbell_row', 3, 12, 24, 2, ['тяга гантели','тяга одной рукой','dumbbell row'], 'Упритесь коленом и рукой в скамью. Тяните гантель к тазу, ведя локоть вдоль корпуса.'],
       ['ex_tbar_row', 'Тяга Т-грифа в наклоне', 'Спина', 'back', ['biceps','shoulders'], 'Штанга', 'barbell_row', 3, 12, 45, 2.5, ['т-гриф','тяга т грифа','t-bar row'], 'Держите поясницу прогнутой, тяните вес к нижней части груди, сводя лопатки.'],
       ['ex_straight_arm_pulldown', 'Пуловер в верхнем блоке с прямыми руками', 'Спина', 'back', ['triceps','abs'], 'Блок', 'lat_pulldown', 3, 15, 25, 1.5, ['пуловер в блоке','пуловер стоя','straight arm pulldown'], 'Чуть согните локти и опускайте прямую рукоять или канат к бедрам за счет широчайших.'],
@@ -1205,7 +1206,7 @@
     }, 1000);
 
     // --- 8. FREE EXERCISE DB + CUSTOM 2-FRAME BURPEE DEMONSTRATION ---
-    const FEDB_CACHE_KEY = 'fitnessonline_fedb_img_cache_v2';
+    const FEDB_CACHE_KEY = 'fitlog_fedb_img_cache_v3';
     const FEDB_CDN_BASE = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises/';
     const FEDB_RAW_BASE = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/';
     const FEDB_JSON_URLS = [
@@ -1228,6 +1229,7 @@
       ex_chinups: ['Chin-Up/0.jpg', 'Chin-Up/1.jpg'],
       ex_lat_pulldown: ['Wide-Grip_Lat_Pulldown/0.jpg', 'Wide-Grip_Lat_Pulldown/1.jpg'],
       ex_seated_cable_row: ['Seated_Cable_Rows/0.jpg', 'Seated_Cable_Rows/1.jpg'],
+      ex_db_bent_row: ['Bent_Over_Two-Dumbbell_Row/0.jpg', 'Bent_Over_Two-Dumbbell_Row/1.jpg'],
       ex_db_row: ['One-Arm_Dumbbell_Row/0.jpg', 'One-Arm_Dumbbell_Row/1.jpg'],
       ex_deadlift: ['Barbell_Deadlift/0.jpg', 'Barbell_Deadlift/1.jpg'],
       ex_lat_raise: ['Side_Lateral_Raise/0.jpg', 'Side_Lateral_Raise/1.jpg'],
@@ -1252,7 +1254,8 @@
       ex_leg_extension: ['Leg_Extensions/0.jpg', 'Leg_Extensions/1.jpg'],
       ex_leg_curl: ['Lying_Leg_Curls/0.jpg', 'Lying_Leg_Curls/1.jpg'],
       ex_seated_leg_curl: ['Seated_Leg_Curl/0.jpg', 'Seated_Leg_Curl/1.jpg'],
-      ex_rdl_bb: ['Romanian_Deadlift/0.jpg', 'Romanian_Deadlift/1.jpg'],
+      ex_rdl_bb: ['Stiff-Legged_Barbell_Deadlift/0.jpg', 'Stiff-Legged_Barbell_Deadlift/1.jpg'],
+      ex_rdl_db: ['Romanian_Deadlift/0.jpg', 'Romanian_Deadlift/1.jpg'],
       ex_crunches: ['Crunches/0.jpg', 'Crunches/1.jpg'],
       ex_plank: ['Plank/0.jpg', 'Plank/1.jpg'],
       ex_hanging_leg_raise: ['Hanging_Leg_Raise/0.jpg', 'Hanging_Leg_Raise/1.jpg']
@@ -1284,6 +1287,7 @@
       ex_lat_pulldown_close: 'Close-Grip Front Lat Pulldown',
       ex_lat_pulldown_rev: 'Underhand Cable Pulldowns',
       ex_seated_cable_row: 'Seated Cable Rows',
+      ex_db_bent_row: 'Bent Over Two-Dumbbell Row',
       ex_db_row: 'One-Arm Dumbbell Row',
       ex_tbar_row: 'T-Bar Row with Handle',
       ex_straight_arm_pulldown: 'Straight-Arm Pulldown',
@@ -1345,8 +1349,8 @@
       ex_leg_extension: 'Leg Extensions',
       ex_leg_curl: 'Lying Leg Curls',
       ex_seated_leg_curl: 'Seated Leg Curl',
-      ex_rdl_bb: 'Romanian Deadlift',
-      ex_rdl_db: 'Romanian Deadlift With Dumbbells',
+      ex_rdl_bb: 'Stiff-Legged Barbell Deadlift',
+      ex_rdl_db: 'Romanian Deadlift',
       ex_hip_thrust: 'Barbell Hip Thrust',
       ex_goblet_squat: 'Goblet Squat',
       ex_cable_kickback: 'Glute Kickback',
@@ -1490,7 +1494,7 @@
 
       const resolved = {};
       EXERCISE_DB.forEach(ex => {
-        if (ex.id === 'ex_burpee') return;
+        if (ex.id === 'ex_burpee' || ex.id === 'ex_rdl_bb' || ex.id === 'ex_rdl_db' || ex.id === 'ex_db_bent_row') return;
         const hint = FEDB_HINTS[ex.id] || ex.synonyms.find(s => /[a-z]/i.test(s)) || ex.name;
         const normHint = tokenizeEn(hint).join(' ');
 
@@ -2593,7 +2597,7 @@
               }).join('')}
           </div>
 
-          <div class="mt-4 pb-44">
+          <div class="mt-4" style="padding-bottom:${day.exercises.length > 0 ? '164px' : '24px'}">
             <button onclick="openExercisePickerModal(null)"
               class="w-full py-3.5 px-4 rounded-2xl font-bold text-sm text-accent flex items-center justify-center gap-2 border-2 border-dashed border-[#FF6A00]/50 hover:bg-[var(--accent-soft)] active:scale-[0.98] transition">
               ${ICONS.plus} <span>Добавить упражнение</span>
