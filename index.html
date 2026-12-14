@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>FitLOG — Тренировки и Прогресс</title>
+  <title>FitLOG — Дневник тренировок</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     /* =====================================================================
@@ -2127,7 +2127,10 @@
         el.innerHTML = `
           <button onclick="ui.activeDayId=null; render()" class="btn-icon -ml-2 rounded-xl text-main">${ICONS.back}</button>
           <div class="font-bold text-lg">Упражнения</div>
-          ${themeBtn}
+          <div class="flex items-center gap-0.5">
+            <button onclick="openExercisePickerModal(null)" class="btn-icon rounded-xl text-accent hover:bg-[var(--elevated)]" title="Добавить упражнение">${ICONS.plus}</button>
+            ${themeBtn}
+          </div>
         `;
         return;
       }
@@ -2597,7 +2600,7 @@
               }).join('')}
           </div>
 
-          <div class="mt-4" style="padding-bottom:${day.exercises.length > 0 ? '164px' : '24px'}">
+          <div class="mt-4" style="padding-bottom:${day.exercises.length > 0 ? 'calc(230px + var(--safe-bottom))' : '24px'}">
             <button onclick="openExercisePickerModal(null)"
               class="w-full py-3.5 px-4 rounded-2xl font-bold text-sm text-accent flex items-center justify-center gap-2 border-2 border-dashed border-[#FF6A00]/50 hover:bg-[var(--accent-soft)] active:scale-[0.98] transition">
               ${ICONS.plus} <span>Добавить упражнение</span>
