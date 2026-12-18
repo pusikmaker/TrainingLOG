@@ -274,9 +274,24 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Auto-Advance 3-Second Progress Bar */
+    /* Auto-Advance 1.5-Second Subtle Top Progress Bar */
     .auto-next-bar {
-      animation: shrinkBar 3s linear forwards;
+      position: fixed;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 480px;
+      height: 2.5px;
+      z-index: 50;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .auto-next-bar-fill {
+      height: 100%;
+      background: var(--accent);
+      opacity: 0.72;
+      animation: shrinkBar 1.5s linear forwards;
     }
     @keyframes shrinkBar {
       from { width: 100%; }
@@ -695,7 +710,9 @@
           }
         ],
         calendarWorkouts: {},
-        exerciseHistory: {}
+        exerciseHistory: {},
+        lastWeights: {},
+        activeWorkout: null
       };
     }
 
@@ -761,25 +778,20 @@
       if (!item || !Array.isArray(item.currentSets) || item.currentSets.length === 0) return 0;
       const tSets = Math.max(1, Number(item.targetSets) || 1);
       const tReps = Math.max(1, Number(item.targetReps) || 1);
-      const tWeight = Math.max(0, Number(item.targetWeight) || 0);
-
-      if (tWeight > 0) {
-        const targetVolume = tSets * tReps * tWeight;
-        const actualVolume = item.currentSets.reduce((sum, s) => {
-          return sum + (Math.max(0, Number(s.weight) || 0) * Math.max(0, Number(s.reps) || 0));
-        }, 0);
-        return Math.max(0, Math.round((actualVolume / Math.max(1, targetVolume)) * 100));
-      } else {
-        const targetRepsTotal = tSets * tReps;
-        const actualRepsTotal = item.currentSets.reduce((sum, s) => {
-          return sum + Math.max(0, Number(s.reps) || 0);
-        }, 0);
-        return Math.max(0, Math.round((actualRepsTotal / Math.max(1, targetRepsTotal)) * 100));
-      }
+      const targetRepsTotal = tSets * tReps;
+      const actualRepsTotal = item.currentSets.reduce((sum, s) => {
+        return sum + Math.max(0, Number(s.reps) || 0);
+      }, 0);
+      return Math.max(0, Math.round((actualRepsTotal / Math.max(1, targetRepsTotal)) * 100));
     }
 
     function calcDayProgress(day) {
       if (!day || !Array.isArray(day.exercises) || day.exercises.length === 0) return 0;
+      const hasAnySets = day.exercises.some(it => Array.isArray(it.currentSets) && it.currentSets.length > 0);
+      const isWorkoutActive = !!(state.activeWorkout && state.activeWorkout.dayId === day.id);
+      if (!hasAnySets && !isWorkoutActive && typeof day.lastCompletedPct === 'number') {
+        return day.lastCompletedPct;
+      }
       const total = day.exercises.reduce((acc, it) => acc + calcExerciseProgress(it), 0);
       return Math.round(total / day.exercises.length);
     }
@@ -1138,9 +1150,11 @@
     let toastTimeout = null;
     function showToast(msg) {
       const root = document.getElementById('toast-root');
-      root.innerHTML = `<div class="toast-box"><span class="w-2.5 h-2.5 rounded-full bg-accent shrink-0"></span><span class="flex-1">${msg}</span></div>`;
-      if (toastTimeout) clearTimeout(toastTimeout);
-      toastTimeout = setTimeout(() => { root.innerHTML = ''; }, 2800);
+      if (root) root.innerHTML = '';
+      if (toastTimeout) {
+        clearTimeout(toastTimeout);
+        toastTimeout = null;
+      }
     }
 
     function copyTextToClipboard(text, successMsg = 'Скопировано в буфер обмена!') {
@@ -1187,6 +1201,10 @@
     }
 
     setInterval(() => {
+      const wEl = document.getElementById('workout-elapsed-text');
+      if (wEl && state.activeWorkout && state.activeWorkout.startedAt) {
+        wEl.textContent = formatDuration(Math.floor((Date.now() - state.activeWorkout.startedAt) / 1000));
+      }
       if (!ui.restRunning) return;
       ui.restRemaining = Math.max(0, ui.restRemaining - 1);
       const tEl = document.getElementById('rest-timer-text');
@@ -1664,6 +1682,50 @@
       return `${m}:${s}`;
     }
 
+    function formatDuration(totalSec) {
+      const sec = Math.max(0, Math.floor(totalSec || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) {
+        return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function getWorkoutElapsedSec(dayId = null) {
+      if (!state.activeWorkout || !state.activeWorkout.startedAt) return 0;
+      if (dayId && state.activeWorkout.dayId !== dayId) return 0;
+      return Math.max(0, Math.floor((Date.now() - state.activeWorkout.startedAt) / 1000));
+    }
+
+    function ensureWorkoutStarted(dayId) {
+      if (!state.activeWorkout || state.activeWorkout.dayId !== dayId) {
+        state.activeWorkout = { dayId, startedAt: Date.now() };
+      }
+    }
+
+    function getDefaultSetWeight(exId, item) {
+      if (item && Array.isArray(item.currentSets) && item.currentSets.length > 0) {
+        return item.currentSets[item.currentSets.length - 1].weight;
+      }
+      if (state.lastWeights && state.lastWeights[exId] !== undefined) {
+        return state.lastWeights[exId];
+      }
+      const hist = state.exerciseHistory && state.exerciseHistory[exId];
+      if (Array.isArray(hist) && hist.length > 0 && hist[0].weight !== undefined) {
+        return hist[0].weight;
+      }
+      return item ? item.targetWeight : 0;
+    }
+
+    function getDefaultSetReps(exId, item) {
+      if (item && Array.isArray(item.currentSets) && item.currentSets.length > 0) {
+        return item.currentSets[item.currentSets.length - 1].reps;
+      }
+      return item ? item.targetReps : 10;
+    }
+
     function getActiveProgram() {
       return state.programs.find(p => p.id === state.activeProgramId) || state.programs[0];
     }
@@ -2111,12 +2173,16 @@
         const day = getActiveProgram().days.find(d => d.id === ui.activeDayId);
         const item = day.exercises[ui.activeExIndex];
         const ex = getExById(item.exId);
+        const canPrev = ui.activeExIndex > 0;
+        const canNext = ui.activeExIndex < day.exercises.length - 1;
         el.innerHTML = `
           <button onclick="cancelAutoNext(); ui.activeExIndex=null; render()" class="btn-icon -ml-2 rounded-xl text-main">${ICONS.back}</button>
-          <div class="flex items-center gap-1 font-bold text-base">
-            <button onclick="stepExercise(-1)" class="btn-icon rounded-xl text-muted hover:text-accent text-xl" ${ui.activeExIndex===0 ? 'style="opacity:0.3"' : ''}>‹</button>
-            <span class="px-1">${ui.activeExIndex + 1}/${day.exercises.length} ${ex.muscle}</span>
-            <button onclick="stepExercise(1)" class="btn-icon rounded-xl text-muted hover:text-accent text-xl" ${ui.activeExIndex>=day.exercises.length-1 ? 'style="opacity:0.3"' : ''}>›</button>
+          <div class="flex items-center gap-2 font-bold text-sm">
+            <button onclick="stepExercise(-1)" class="touch-chip min-w-[44px] min-h-[44px] rounded-xl text-2xl font-extrabold ${canPrev ? 'text-accent border border-orange-500/40' : 'text-muted opacity-30 pointer-events-none'}"
+              style="${canPrev ? 'background:var(--accent-soft)' : 'background:var(--elevated)'}" title="Предыдущее упражнение">‹</button>
+            <span class="px-1 text-center leading-tight">${ui.activeExIndex + 1}/${day.exercises.length}<br/><span class="text-[11px] font-semibold text-muted">${ex.muscle}</span></span>
+            <button onclick="stepExercise(1)" class="touch-chip min-w-[44px] min-h-[44px] rounded-xl text-2xl font-extrabold ${canNext ? 'text-accent border border-orange-500/40' : 'text-muted opacity-30 pointer-events-none'}"
+              style="${canNext ? 'background:var(--accent-soft)' : 'background:var(--elevated)'}" title="Следующее упражнение">›</button>
           </div>
           ${themeBtn}
         `;
@@ -2270,7 +2336,10 @@
         let pctVal = info ? info.pct : undefined;
         if (info && info.dayId) {
           const found = prog.days.find(x => x.id === info.dayId);
-          if (found) pctVal = calcDayProgress(found);
+          if (found) {
+            const livePct = calcDayProgress(found);
+            if (livePct > 0 || pctVal === undefined) pctVal = livePct;
+          }
         }
         if (info && !info.planned && pctVal !== undefined) {
           const bg = pctVal >= 80 ? '#FF6A00' : pctVal >= 60 ? '#D97706' : '#71717A';
@@ -2551,17 +2620,23 @@
       const day = getActiveProgram().days.find(d => d.id === ui.activeDayId);
       if (!day) { ui.activeDayId = null; return renderWorkoutsTab(); }
       const dayPct = calcDayProgress(day);
+      const isWorkoutActive = !!(state.activeWorkout && state.activeWorkout.dayId === day.id);
+      const hasAnySets = day.exercises.some(it => Array.isArray(it.currentSets) && it.currentSets.length > 0);
+      const showFinishBtn = isWorkoutActive || hasAnySets;
 
       return `
         <div class="screen-enter">
           <div class="surface-card p-4 flex items-center gap-3.5 mb-4">
             ${svgRing(dayPct, 58, 5)}
             <div class="flex-1 min-w-0">
-              <div class="text-xs text-muted">${day.number} тренировка • ${day.exercises.length} упр.</div>
+              <div class="text-xs text-muted flex items-center gap-2">
+                <span>${day.number} тренировка • ${day.exercises.length} упр.</span>
+                ${isWorkoutActive ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold text-white" style="background:#DC2626">● <span id="workout-elapsed-text">${formatDuration(getWorkoutElapsedSec(day.id))}</span></span>` : ''}
+              </div>
               <div class="text-lg font-extrabold truncate">${escapeHtml(day.title)}</div>
             </div>
             <button onclick="openShareModal('day', '${day.id}')"
-              class="touch-chip px-3 py-2 text-xs font-bold text-accent gap-1.5 shrink-0"
+              class="touch-chip px-3 py-2.5 text-xs font-bold text-accent gap-1.5 shrink-0"
               style="background:var(--accent-soft)" title="Поделиться этим днём">
               ${ICONS.share} <span>Поделиться</span>
             </button>
@@ -2586,7 +2661,6 @@
                       </div>
                       <div class="text-sm font-extrabold shrink-0 ${pct >= 100 ? 'text-accent' : pct > 0 ? 'text-amber-500' : 'text-muted'}">${pct}%</div>
                     </div>
-
                     <div class="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--border)]">
                       <span class="text-[11px] font-semibold text-muted">${ex.muscle} • ${ex.equip}</span>
                       <div class="flex items-center gap-1.5">
@@ -2601,17 +2675,24 @@
               }).join('')}
           </div>
 
-          <div class="mt-4" style="padding-bottom:${day.exercises.length > 0 ? 'calc(230px + var(--safe-bottom))' : '24px'}">
+          <div class="mt-4" style="padding-bottom:${day.exercises.length > 0 ? 'calc(180px + var(--safe-bottom))' : '24px'}">
             <button onclick="openExercisePickerModal(null)"
-              class="w-full py-3.5 px-4 rounded-2xl font-bold text-sm text-accent flex items-center justify-center gap-2 border-2 border-dashed border-[#FF6A00]/50 hover:bg-[var(--accent-soft)] active:scale-[0.98] transition">
+              class="w-full py-4 px-4 rounded-2xl font-bold text-sm text-accent flex items-center justify-center gap-2 border-2 border-dashed border-[#FF6A00]/50 hover:bg-[var(--accent-soft)] active:scale-[0.98] transition">
               ${ICONS.plus} <span>Добавить упражнение</span>
             </button>
           </div>
 
           ${day.exercises.length > 0 ? `
-            <div class="docked-day-actions space-y-2">
-              <button onclick="confirmResetDayProgress()" class="btn-outline w-full py-3 text-xs tracking-wider" style="background:var(--card)">СБРОСИТЬ ПРОГРЕСС</button>
-              <button onclick="startWorkoutSession()" class="btn-primary w-full py-3.5 text-xs tracking-wider">НАЧАТЬ ТРЕНИРОВКУ</button>
+            <div class="docked-day-actions">
+              ${showFinishBtn ? `
+                <button onclick="confirmFinishWorkout()" class="btn-primary w-full py-4 text-sm font-extrabold tracking-wider" style="background:linear-gradient(135deg, #EF4444 0%, #B91C1C 100%); box-shadow:0 6px 22px rgba(239,68,68,0.42)">
+                  ЗАКОНЧИТЬ ТРЕНИРОВКУ
+                </button>
+              ` : `
+                <button onclick="startWorkoutSession()" class="btn-primary w-full py-4 text-sm font-extrabold tracking-wider">
+                  НАЧАТЬ ТРЕНИРОВКУ
+                </button>
+              `}
             </div>
           ` : ''}
         </div>
@@ -2632,26 +2713,101 @@
       window.scrollTo(0, 0);
     }
 
-    function confirmResetDayProgress() {
+    function confirmFinishWorkout() {
+      const day = getActiveProgram().days.find(d => d.id === ui.activeDayId);
+      if (!day) return;
+      const doneSets = day.exercises.reduce((s, it) => s + (Array.isArray(it.currentSets) ? it.currentSets.length : 0), 0);
+      const elapsed = formatDuration(getWorkoutElapsedSec(day.id));
       openModal(`
-        <h3 class="font-bold text-lg mb-2">Сбросить прогресс дня?</h3>
-        <p class="text-sm text-muted mb-5">Все записанные подходы текущей сессии этого дня будут очищены.</p>
-        <div class="flex gap-3">
-          <button onclick="closeModal()" class="btn-outline flex-1 py-3.5">Отмена</button>
-          <button onclick="resetDayProgress()" class="btn-primary flex-1 py-3.5">Сбросить</button>
+        <div class="pop-in">
+          <h3 class="font-bold text-lg mb-2">Закончить тренировку?</h3>
+          <p class="text-sm text-muted mb-5 leading-relaxed">
+            Время тренировки: <b class="text-main">${elapsed}</b> • Записано подходов: <b class="text-accent">${doneSets}</b>.<br/>
+            Все выполненные подходы сохранятся в историю упражнений (хранятся последние 10 тренировок).
+          </p>
+          <div class="flex gap-3">
+            <button onclick="closeModal()" class="btn-outline flex-1 py-3.5 text-sm">Продолжить</button>
+            <button onclick="finishWorkoutSession()" class="btn-primary flex-1 py-3.5 text-sm font-extrabold" style="background:linear-gradient(135deg, #EF4444 0%, #B91C1C 100%); box-shadow:0 6px 20px rgba(239,68,68,0.38)">Закончить</button>
+          </div>
         </div>
       `);
     }
 
-    function resetDayProgress() {
-      const day = getActiveProgram().days.find(d => d.id === ui.activeDayId);
-      day.exercises.forEach(it => { it.currentSets = []; });
-      saveState(); closeModal(); render(); showToast('Прогресс сброшен');
+    function finishWorkoutSession() {
+      const prog = getActiveProgram();
+      const day = prog.days.find(d => d.id === ui.activeDayId);
+      if (!day) { closeModal(); return; }
+
+      const now = new Date();
+      const weekdays = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+      const dateStr = `${weekdays[now.getDay()]}, ${String(now.getDate()).padStart(2,'0')}.${String(now.getMonth()+1).padStart(2,'0')}.${now.getFullYear()}`;
+      const calKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const pct = calcDayProgress(day);
+      const hasSets = day.exercises.some(it => Array.isArray(it.currentSets) && it.currentSets.length > 0);
+
+      if (!state.exerciseHistory) state.exerciseHistory = {};
+      if (!state.lastWeights) state.lastWeights = {};
+
+      day.exercises.forEach(it => {
+        if (!Array.isArray(it.currentSets) || it.currentSets.length === 0) return;
+        const exId = it.exId;
+        if (!Array.isArray(state.exerciseHistory[exId])) state.exerciseHistory[exId] = [];
+
+        // Newest sets on top
+        const newEntries = it.currentSets.slice().reverse().map((s, idx) => ({
+          id: 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) + '_' + idx,
+          date: dateStr,
+          weight: s.weight,
+          reps: s.reps,
+          time: s.time,
+          comment: s.comment || ''
+        }));
+
+        state.lastWeights[exId] = it.currentSets[it.currentSets.length - 1].weight;
+        state.exerciseHistory[exId] = [...newEntries, ...state.exerciseHistory[exId]];
+
+        // Keep only the latest 10 workouts (distinct dates) per exercise, dropping older ones
+        const seenDates = [];
+        state.exerciseHistory[exId] = state.exerciseHistory[exId].filter(entry => {
+          if (!seenDates.includes(entry.date)) {
+            if (seenDates.length >= 10) return false;
+            seenDates.push(entry.date);
+          }
+          return true;
+        });
+
+        it.currentSets = [];
+      });
+
+      if (hasSets) {
+        prog.completedCount = (prog.completedCount || 0) + 1;
+        day.lastCompletedPct = pct;
+        state.calendarWorkouts[calKey] = {
+          label: `${day.number} тренировка • ${day.title}`,
+          pct: pct || 0,
+          dayId: day.id
+        };
+      }
+
+      state.activeWorkout = null;
+      ui.restRunning = false;
+      cancelAutoNext();
+      saveState();
+      closeModal();
+      ui.tab = 'workouts';
+      ui.workoutSubTab = 'desktop';
+      ui.activeDayId = null;
+      ui.activeExIndex = null;
+      render();
+      window.scrollTo(0, 0);
+      showToast(hasSets ? 'Тренировка сохранена в историю! 🏆' : 'Тренировка завершена');
     }
 
     function startWorkoutSession() {
       const day = getActiveProgram().days.find(d => d.id === ui.activeDayId);
       if (!day.exercises.length) { showToast('Сначала добавьте упражнения'); return; }
+      ensureWorkoutStarted(day.id);
+      saveState();
       const idx = day.exercises.findIndex(it => calcExerciseProgress(it) < 100);
       openExercise(idx >= 0 ? idx : 0);
     }
@@ -2819,7 +2975,7 @@
     // --- 14. NESTED SCREEN: EXERCISE EXECUTION ---
     function cancelAutoNext() {
       if (ui.autoNextInterval) {
-        clearInterval(ui.autoNextInterval);
+        clearTimeout(ui.autoNextInterval);
         ui.autoNextInterval = null;
       }
       ui.autoNextActive = false;
@@ -2829,16 +2985,10 @@
     function startAutoNext() {
       cancelAutoNext();
       ui.autoNextActive = true;
-      ui.autoNextSec = 3;
-      ui.autoNextInterval = setInterval(() => {
-        ui.autoNextSec--;
-        const cntEl = document.getElementById('auto-next-sec');
-        if (cntEl) cntEl.textContent = ui.autoNextSec;
-        if (ui.autoNextSec <= 0) {
-          cancelAutoNext();
-          stepExercise(1, true);
-        }
-      }, 1000);
+      ui.autoNextInterval = setTimeout(() => {
+        cancelAutoNext();
+        stepExercise(1, true);
+      }, 1500);
     }
 
     function stepExercise(delta, fromAuto = false) {
@@ -2880,18 +3030,7 @@
       return `
         <div class="${ui.slideAnim ? 'slide-next-enter' : 'screen-enter'}">
           ${ui.autoNextActive && nextEx ? `
-            <div class="surface-card pop-in p-3.5 mb-4 border-[#FF6A00] overflow-hidden relative" style="border-width:1.5px;box-shadow:var(--accent-glow)">
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <div class="text-xs font-extrabold text-accent">✓ Все подходы выполнены!</div>
-                <div class="text-xs font-bold">Через <span id="auto-next-sec" class="text-accent">${ui.autoNextSec}</span> сек</div>
-              </div>
-              <div class="text-xs text-muted truncate mb-3">Далее: <b class="text-main">${nextEx.name}</b></div>
-              <div class="flex gap-2">
-                <button onclick="cancelAutoNext(); render()" class="btn-outline flex-1 py-2 text-xs">Остаться</button>
-                <button onclick="stepExercise(1, true)" class="btn-primary flex-1 py-2 text-xs">Перейти сейчас ›</button>
-              </div>
-              <div class="h-1 bg-accent auto-next-bar absolute bottom-0 left-0"></div>
-            </div>
+            <div class="auto-next-bar"><div class="auto-next-bar-fill"></div></div>
           ` : ''}
 
           <div class="surface-card p-3 mb-4 relative">
@@ -2920,13 +3059,13 @@
             <span class="px-3 py-1.5 rounded-xl text-xs font-extrabold shrink-0" style="background:var(--accent-soft);color:var(--accent)">${exPct}%</span>
           </div>
 
-          <div class="flex items-center justify-between surface-elevated px-3.5 py-2.5 mb-4 gap-2">
+          <div class="flex items-center justify-between surface-elevated px-4 py-3 mb-4 gap-3">
             <div class="text-xs leading-snug">
-              <span class="text-muted">Цель:</span>
-              <span class="font-extrabold text-sm text-accent ml-1">${item.targetWeight > 0 ? item.targetWeight + ' кг' : 'Свой вес'}</span>
-              <span class="text-muted ml-1.5">• ${item.targetSets}×${item.targetReps} • ${item.restMin} мин</span>
+              <div class="text-muted">План упражнения</div>
+              <div class="font-extrabold text-sm text-main mt-0.5">${item.targetSets}×${item.targetReps} • <span class="text-accent">${item.restMin} мин отдых</span></div>
+              ${state.activeWorkout && state.activeWorkout.dayId === day.id ? `<div class="text-[11px] font-bold text-red-400 mt-1">● Идёт тренировка: <span id="workout-elapsed-text">${formatDuration(getWorkoutElapsedSec(day.id))}</span></div>` : ''}
             </div>
-            <button onclick="openGoalEditorModal()" class="touch-chip px-3 gap-1.5 text-xs font-bold text-accent shrink-0" style="background:var(--accent-soft)">
+            <button onclick="openGoalEditorModal()" class="touch-chip min-h-[46px] px-4 gap-2 text-sm font-extrabold text-accent shrink-0" style="background:var(--accent-soft); border:1px solid rgba(255,106,0,0.32)">
               ${ICONS.sliders} <span>Настроить</span>
             </button>
           </div>
@@ -2961,9 +3100,9 @@
           </div>
 
           <div class="flex gap-2.5 mb-2.5">
-            <input id="set-weight" type="number" step="0.5" placeholder="Кг" class="fo-input text-center font-bold text-base" value="${item.targetWeight}" />
-            <input id="set-reps" type="number" placeholder="Повторы" class="fo-input text-center font-bold text-base" value="${item.targetReps}" />
-            <button onclick="addExerciseSet()" class="btn-primary px-6 text-2xl shrink-0 min-h-[48px]">+</button>
+            <input id="set-weight" type="number" step="0.5" placeholder="Кг" class="fo-input text-center font-bold text-lg min-h-[52px]" value="${getDefaultSetWeight(ex.id, item)}" />
+            <input id="set-reps" type="number" placeholder="Повторы" class="fo-input text-center font-bold text-lg min-h-[52px]" value="${getDefaultSetReps(ex.id, item)}" />
+            <button onclick="addExerciseSet()" class="btn-primary px-7 text-2xl shrink-0 min-h-[52px]">+</button>
           </div>
           <button onclick="document.getElementById('comment-wrap').classList.toggle('hidden')" class="touch-chip px-2 text-xs font-bold text-accent mb-3">
             + Добавить комментарий к подходу
@@ -2974,28 +3113,28 @@
 
           <div class="flex items-center justify-between mb-2.5">
             <h3 class="text-xs font-bold text-muted uppercase tracking-wider">Текущая тренировка</h3>
-            <button onclick="openProgressChartModal('${ex.id}')" class="touch-chip px-2.5 gap-1 text-xs font-bold text-accent">${ICONS.chart} График ›</button>
+            <button onclick="openProgressChartModal('${ex.id}')" class="touch-chip px-3 gap-1.5 text-xs font-bold text-accent" style="background:var(--accent-soft)">${ICONS.chart} График ›</button>
           </div>
           <div class="surface-card overflow-hidden mb-5">
-            ${item.currentSets.length === 0 ? `<div class="p-4 text-xs text-muted text-center">Запишите первый подход выше — процент обновится мгновенно</div>` :
+            ${item.currentSets.length === 0 ? `<div class="p-4 text-xs text-muted text-center">Запишите первый подход выше — тренировка начнётся автоматически</div>` :
               `<div class="divide-y divide-[var(--border)]">
-                ${item.currentSets.map((s, idx) => `
+                ${item.currentSets.map((s, idx) => ({ s, idx })).reverse().map(({ s, idx }) => `
                   <div onclick="openEditSetModal('current', ${idx})" class="px-4 py-3.5 flex items-center justify-between cursor-pointer hover:bg-[var(--elevated)] active:bg-[var(--elevated)] transition">
                     <div>
                       <span class="text-xs text-accent font-bold mr-2">#${idx + 1}</span>
-                      <span class="font-bold text-sm">${s.weight} кг × ${s.reps} повт.</span>
+                      <span class="font-bold text-base">${s.weight} кг × ${s.reps} повт.</span>
                       ${s.comment ? `<div class="text-xs text-muted mt-0.5">💬 ${escapeHtml(s.comment)}</div>` : ''}
                     </div>
                     <div class="flex items-center gap-2.5 text-muted">
                       <span class="text-xs">${s.time}</span>
-                      <span class="text-accent">${ICONS.pencil.replace('w-5 h-5','w-4 h-4')}</span>
+                      <span class="w-10 h-10 rounded-xl flex items-center justify-center text-accent" style="background:var(--accent-soft)">${ICONS.pencil.replace('w-5 h-5','w-5 h-5')}</span>
                     </div>
                   </div>
                 `).join('')}
               </div>`}
           </div>
 
-          <div class="text-xs font-bold text-muted uppercase tracking-wider mb-2.5">История выполнения</div>
+          <div class="text-xs font-bold text-muted uppercase tracking-wider mb-2.5">История выполнения (последние 10)</div>
           <div class="space-y-3">
             ${Object.keys(grouped).length === 0 ? `<div class="surface-card p-4 text-xs text-muted text-center">История прошлых тренировок пуста</div>` :
               Object.entries(grouped).map(([date, rows]) => `
@@ -3003,15 +3142,15 @@
                   <div class="px-4 py-2 text-xs font-bold" style="background:var(--elevated)">${date}</div>
                   <div class="divide-y divide-[var(--border)]">
                     ${rows.map((r, i) => `
-                      <div onclick="openEditSetModal('history', '${r.id}', '${ex.id}')" class="px-4 py-3 flex items-center justify-between cursor-pointer hover:bg-[var(--elevated)] transition text-sm">
+                      <div onclick="openEditSetModal('history', '${r.id}', '${ex.id}')" class="px-4 py-3.5 flex items-center justify-between cursor-pointer hover:bg-[var(--elevated)] transition text-sm">
                         <div>
                           <span class="text-muted text-xs font-semibold mr-2">#${rows.length - i}</span>
-                          <span class="font-bold">${r.weight} кг × ${r.reps} повт.</span>
+                          <span class="font-bold text-sm">${r.weight} кг × ${r.reps} повт.</span>
                           ${r.comment ? `<div class="text-xs text-accent mt-0.5">💬 ${escapeHtml(r.comment)}</div>` : ''}
                         </div>
-                        <div class="flex items-center gap-2 text-muted">
+                        <div class="flex items-center gap-2.5 text-muted">
                           <span class="text-xs">${r.time}</span>
-                          ${ICONS.pencil.replace('w-5 h-5','w-3.5 h-3.5')}
+                          <span class="w-9 h-9 rounded-xl flex items-center justify-center text-accent" style="background:var(--accent-soft)">${ICONS.pencil.replace('w-5 h-5','w-4 h-4')}</span>
                         </div>
                       </div>
                     `).join('')}
@@ -3065,6 +3204,13 @@
       const now = new Date();
       const t = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
 
+      // Auto-start workout timer on the very first set logged
+      ensureWorkoutStarted(day.id);
+
+      // Remember last entered weight permanently for this exercise
+      if (!state.lastWeights) state.lastWeights = {};
+      state.lastWeights[item.exId] = weight;
+
       item.currentSets.push({ id: 'cs_' + Date.now(), weight, reps, time: t, comment });
       ui.restTotal = Math.round(item.restMin * 60);
       ui.restRemaining = ui.restTotal;
@@ -3073,16 +3219,25 @@
 
       const allTargetSetsDone = item.currentSets.length >= item.targetSets;
       const hasNext = ui.activeExIndex + 1 < day.exercises.length;
+      const allWorkoutSetsDone = day.exercises.length > 0 && day.exercises.every(exItem => {
+        const done = Array.isArray(exItem.currentSets) ? exItem.currentSets.length : 0;
+        return done >= Math.max(1, Number(exItem.targetSets) || 1);
+      });
 
       saveState();
-      if (allTargetSetsDone && hasNext) {
+      if (allWorkoutSetsDone) {
+        ui.restRunning = false;
+        cancelAutoNext();
+        render();
+        setTimeout(() => confirmFinishWorkout(), 250);
+      } else if (allTargetSetsDone && hasNext) {
         ui.restRunning = false;
         startAutoNext();
         render();
-        showToast('Все подходы записаны! Автопереход через 3 сек 🔥');
+        showToast('Все подходы записаны! 🔥');
       } else if (allTargetSetsDone && !hasNext) {
         render();
-        showToast('Последнее упражнение завершено! Отличная тренировка 🏆');
+        showToast('Последнее упражнение завершено! Можно закончить тренировку 🏆');
       } else {
         render();
         showToast(`Подход записан! Прогресс: ${calcExerciseProgress(item)}%`);
@@ -3093,52 +3248,42 @@
       const day = getActiveProgram().days.find(d => d.id === ui.activeDayId);
       const item = day.exercises[ui.activeExIndex];
       openModal(`
-        <div class="flex justify-between items-center mb-4">
-          <h3 class="font-bold text-lg">Настройка цели упражнения</h3>
-          <button onclick="closeModal()" class="text-muted text-xl">✕</button>
+        <div class="flex justify-between items-center mb-5">
+          <h3 class="font-bold text-lg">Настройка цели</h3>
+          <button onclick="closeModal()" class="btn-icon text-muted text-xl">✕</button>
         </div>
 
-        <div class="mb-4">
-          <label class="text-xs text-muted font-semibold">Целевой вес (кг)</label>
-          <div class="flex items-center gap-2 mt-1.5">
-            <button onclick="adjGoal('g-weight',-2.5)" class="surface-elevated px-2.5 py-2.5 text-xs font-bold">-2.5</button>
-            <button onclick="adjGoal('g-weight',-1)" class="surface-elevated px-2.5 py-2.5 text-xs font-bold">-1</button>
-            <input id="g-weight" type="number" step="0.5" class="fo-input text-center font-extrabold" value="${item.targetWeight}" />
-            <button onclick="adjGoal('g-weight',1)" class="surface-elevated px-2.5 py-2.5 text-xs font-bold">+1</button>
-            <button onclick="adjGoal('g-weight',2.5)" class="surface-elevated px-2.5 py-2.5 text-xs font-bold">+2.5</button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="space-y-4 mb-5">
           <div>
-            <label class="text-xs text-muted font-semibold">Подходов</label>
-            <div class="flex items-center gap-2 mt-1.5">
-              <button onclick="adjGoal('g-sets',-1,1)" class="surface-elevated px-3 py-2.5 font-bold">−</button>
-              <input id="g-sets" type="number" class="fo-input text-center font-extrabold" value="${item.targetSets}" />
-              <button onclick="adjGoal('g-sets',1,1)" class="surface-elevated px-3 py-2.5 font-bold">+</button>
+            <label class="text-xs text-muted font-bold uppercase tracking-wider block mb-2">Подходов</label>
+            <div class="flex items-center gap-2.5">
+              <button onclick="adjGoal('g-sets',-1,1)" class="surface-elevated min-w-[56px] min-h-[52px] text-2xl font-bold active:scale-95 transition">−</button>
+              <input id="g-sets" type="number" class="fo-input text-center text-xl font-extrabold min-h-[52px]" value="${item.targetSets}" />
+              <button onclick="adjGoal('g-sets',1,1)" class="surface-elevated min-w-[56px] min-h-[52px] text-2xl font-bold active:scale-95 transition">+</button>
             </div>
           </div>
+
           <div>
-            <label class="text-xs text-muted font-semibold">Повторений</label>
-            <div class="flex items-center gap-2 mt-1.5">
-              <button onclick="adjGoal('g-reps',-1,1)" class="surface-elevated px-3 py-2.5 font-bold">−</button>
-              <input id="g-reps" type="number" class="fo-input text-center font-extrabold" value="${item.targetReps}" />
-              <button onclick="adjGoal('g-reps',1,1)" class="surface-elevated px-3 py-2.5 font-bold">+</button>
+            <label class="text-xs text-muted font-bold uppercase tracking-wider block mb-2">Повторений</label>
+            <div class="flex items-center gap-2.5">
+              <button onclick="adjGoal('g-reps',-1,1)" class="surface-elevated min-w-[56px] min-h-[52px] text-2xl font-bold active:scale-95 transition">−</button>
+              <input id="g-reps" type="number" class="fo-input text-center text-xl font-extrabold min-h-[52px]" value="${item.targetReps}" />
+              <button onclick="adjGoal('g-reps',1,1)" class="surface-elevated min-w-[56px] min-h-[52px] text-2xl font-bold active:scale-95 transition">+</button>
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs text-muted font-bold uppercase tracking-wider block mb-2">Время отдыха (в минутах)</label>
+            <input id="g-rest" type="number" step="0.5" class="fo-input text-center text-xl font-extrabold min-h-[52px] mb-2.5" value="${item.restMin}" />
+            <div class="grid grid-cols-4 gap-2">
+              ${[0.5, 1, 1.5, 2, 2.5, 3, 4, 5].map(m => `
+                <button onclick="document.getElementById('g-rest').value=${m}" class="surface-elevated min-h-[46px] text-sm font-bold hover:border-accent active:scale-95 transition">${m} м</button>
+              `).join('')}
             </div>
           </div>
         </div>
 
-        <div class="mb-5">
-          <label class="text-xs text-muted font-semibold">Время отдыха (в минутах)</label>
-          <input id="g-rest" type="number" step="0.5" class="fo-input text-center font-extrabold mt-1.5 mb-2" value="${item.restMin}" />
-          <div class="grid grid-cols-4 gap-1.5">
-            ${[0.5, 1, 1.5, 2, 2.5, 3, 4, 5].map(m => `
-              <button onclick="document.getElementById('g-rest').value=${m}" class="surface-elevated py-1.5 text-xs font-bold hover:border-accent">${m} мин</button>
-            `).join('')}
-          </div>
-        </div>
-
-        <button onclick="saveGoalEditor()" class="btn-primary w-full py-3.5">Сохранить цель</button>
+        <button onclick="saveGoalEditor()" class="btn-primary w-full py-4 text-sm font-extrabold">Сохранить</button>
       `);
     }
 
@@ -3150,7 +3295,6 @@
     function saveGoalEditor() {
       const day = getActiveProgram().days.find(d => d.id === ui.activeDayId);
       const item = day.exercises[ui.activeExIndex];
-      item.targetWeight = Math.max(0, parseFloat(document.getElementById('g-weight').value) || 0);
       item.targetSets = Math.max(1, parseInt(document.getElementById('g-sets').value, 10) || 1);
       item.targetReps = Math.max(1, parseInt(document.getElementById('g-reps').value, 10) || 1);
       item.restMin = Math.max(0.5, parseFloat(document.getElementById('g-rest').value) || 2);
@@ -3158,7 +3302,7 @@
       if (!ui.restRunning) ui.restRemaining = ui.restTotal;
       syncFutureMatchingDays(day);
       saveState(); closeModal(); render();
-      showToast(`Цель обновлена! Прогресс: ${calcExerciseProgress(item)}%`);
+      showToast(`Сохранено! ${item.targetSets}×${item.targetReps}, отдых ${item.restMin} мин`);
     }
 
     function openEditSetModal(scope, key, exId = null) {
